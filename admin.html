@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin — SASHEE Little Wonders</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <!-- Login Screen -->
+  <div id="loginScreen" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;">
+    <div class="modal" style="display:block;position:static;max-width:420px;">
+      <h2 style="margin-bottom:6px;">SASHEE Admin Login</h2>
+      <p style="color:var(--muted);margin-bottom:16px;">Sign in with your Supabase Admin account.</p>
+      <div style="display:grid;gap:12px;">
+        <input class="input" id="loginEmail" type="email" placeholder="Admin Email" value="sathishthanu0811@gmail.com" />
+        <input class="input" id="loginPassword" type="password" placeholder="Password" />
+        <button class="btn btn-primary" id="loginBtn" type="button">Login</button>
+        <div id="loginError" style="color:#b91c1c;font-size:0.9rem;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Dashboard -->
+  <div id="adminDashboard" class="admin-layout" style="display:none;">
+    <aside class="sidebar">
+      <div style="font-weight:800;font-size:1.1rem;padding:8px 12px;">SASHEE Admin</div>
+      <button class="nav-item active" data-tab="overview">Overview</button>
+      <button class="nav-item" data-tab="products">Products</button>
+      <button class="nav-item" data-tab="categories">Categories</button>
+      <button class="nav-item" data-tab="orders">Orders</button>
+      <button class="nav-item" data-tab="settings">Site Settings</button>
+      <a class="nav-item" href="index.html">View Storefront</a>
+      <button class="nav-item" id="logoutBtn" type="button">Logout</button>
+    </aside>
+
+    <main class="container">
+      <!-- Overview -->
+      <section id="tab-overview">
+        <h2 style="margin-bottom:14px;">Overview</h2>
+        <div class="kpi-grid">
+          <div class="kpi-card"><div style="color:var(--muted);">Products</div><strong id="kpiProducts" style="font-size:1.6rem;">0</strong></div>
+          <div class="kpi-card"><div style="color:var(--muted);">Orders</div><strong id="kpiOrders" style="font-size:1.6rem;">0</strong></div>
+          <div class="kpi-card"><div style="color:var(--muted);">Revenue</div><strong id="kpiRevenue" style="font-size:1.6rem;">₹0</strong></div>
+        </div>
+      </section>
+
+      <!-- Products -->
+      <section id="tab-products" style="display:none;">
+        <h2 style="margin-bottom:14px;">Add Product</h2>
+        <div class="kpi-card" style="margin-bottom:18px;display:grid;gap:10px;">
+          <input class="input" id="prodName" placeholder="Product Name" />
+          <input class="input" id="prodDesc" placeholder="Description" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <input class="input" id="prodPrice" type="number" placeholder="Price (₹)" />
+            <input class="input" id="prodMrp" type="number" placeholder="MRP (₹)" />
+          </div>
+          <select class="input" id="prodCat"></select>
+          <input class="input" id="prodImageFile" type="file" accept="image/*" />
+          <button class="btn btn-primary" id="addProdBtn" type="button">Upload &amp; Save Product</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Price</th><th>Action</th></tr></thead>
+            <tbody id="prodTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Categories -->
+      <section id="tab-categories" style="display:none;">
+        <h2 style="margin-bottom:14px;">Categories</h2>
+        <div style="display:flex;gap:10px;margin-bottom:16px;">
+          <input class="input" id="catName" placeholder="New Category (e.g. Gifts, Toys, Earrings)" />
+          <button class="btn btn-primary" id="addCatBtn" type="button">Add</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Category</th><th>Action</th></tr></thead>
+            <tbody id="catTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Orders -->
+      <section id="tab-orders" style="display:none;">
+        <h2 style="margin-bottom:14px;">Orders</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Customer</th><th>Phone</th><th>Total</th><th>Status</th></tr></thead>
+            <tbody id="ordersTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Site Settings -->
+      <section id="tab-settings" style="display:none;">
+        <h2 style="margin-bottom:14px;">Site Settings</h2>
+        <div class="kpi-card" style="display:grid;gap:10px;max-width:560px;">
+          <input class="input" id="setAnnouncement" placeholder="Top Announcement Bar" />
+          <input class="input" id="setHeroTitle" placeholder="Hero Title" />
+          <input class="input" id="setHeroSubtitle" placeholder="Hero Subtitle" />
+          <button class="btn btn-primary" id="saveSettingsBtn" type="button">Save Settings</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="js/supabase.js"></script>
+  <script>
+    const BUCKET_NAME = "product-images";
+
+    async function checkSession() {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (session) showDashboard();
+    }
+
+    function showDashboard() {
+      document.getElementById("loginScreen").style.display = "none";
+      document.getElementById("adminDashboard").style.display = "grid";
+      loadAllAdminData();
+    }
+
+    document.getElementById("loginBtn").onclick = async () => {
+      const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
+      const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) {
+        document.getElementById("loginError").textContent = error.message;
+      } else {
+        document.getElementById("loginError").textContent = "";
+        showDashboard();
+      }
+    };
+
+    document.getElementById("logoutBtn").onclick = async () => {
+      await supabaseClient.auth.signOut();
+      location.reload();
+    };
+
+    document.querySelectorAll(".nav-item[data-tab]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".nav-item[data-tab]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["overview", "products", "categories", "orders", "settings"].forEach(t => {
+          document.getElementById("tab-" + t).style.display = t === target ? "block" : "none";
+        });
+      };
+    });
+
+    async function loadAllAdminData() {
+      const [{ data: cats }, { data: prods }, { data: orders }, { data: settings }] = await Promise.all([
+        supabaseClient.from("categories").select("*").order("name"),
+        supabaseClient.from("products").select("*").order("created_at", { ascending: false }),
+        supabaseClient.from("orders").select("*").order("created_at", { ascending: false }),
+        supabaseClient.from("site_settings").select("*")
+      ]);
+
+      const catList = cats || [];
+      const prodList = prods || [];
+      const orderList = orders || [];
+
+      document.getElementById("kpiProducts").textContent = prodList.length;
+      document.getElementById("kpiOrders").textContent = orderList.length;
+      const revenue = orderList.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+      document.getElementById("kpiRevenue").textContent = `₹${revenue}`;
+
+      document.getElementById("prodCat").innerHTML =
+        `<option value="">Select Category</option>` +
+        catList.map(c => `<option value="${c.id}">${c.name}</option>`).join("");
+
+      document.getElementById("catTableBody").innerHTML = catList.map(c => `
+        <tr><td>${c.name}</td><td><button class="btn btn-outline" onclick="deleteCat('${c.id}')">Delete</button></td></tr>
+      `).join("");
+
+      document.getElementById("prodTableBody").innerHTML = prodList.map(p => `
+        <tr><td>${p.name}</td><td>₹${p.price}</td><td><button class="btn btn-outline" onclick="deleteProd('${p.id}')">Delete</button></td></tr>
+      `).join("");
+
+      document.getElementById("ordersTableBody").innerHTML = orderList.map(o => `
+        <tr>
+          <td>${o.customer_name || "-"}</td>
+          <td>${o.customer_phone || "-"}</td>
+          <td>₹${o.total_amount || 0}</td>
+          <td>
+            <select class="input" onchange="updateOrderStatus('${o.id}', this.value)">
+              ${["Pending", "Confirmed", "Shipped", "Delivered", "Cancelled"].map(st =>
+                `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`
+              ).join("")}
+            </select>
+          </td>
+        </tr>
+      `).join("");
+
+      if (settings && settings.length) {
+        const map = Object.fromEntries(settings.map(s => [s.key, s.value]));
+        document.getElementById("setAnnouncement").value = map.announcement || "";
+        document.getElementById("setHeroTitle").value = map.hero_title || "";
+        document.getElementById("setHeroSubtitle").value = map.hero_subtitle || "";
+      }
+    }
+
+    document.getElementById("addCatBtn").onclick = async () => {
+      const name = document.getElementById("catName").value.trim();
+      if (!name) return;
+      await supabaseClient.from("categories").insert({ name });
+      document.getElementById("catName").value = "";
+      loadAllAdminData();
+    };
+
+    async function deleteCat(id) {
+      await supabaseClient.from("categories").delete().eq("id", id);
+      loadAllAdminData();
+    }
+
+    document.getElementById("addProdBtn").onclick = async () => {
+      const name = document.getElementById("prodName").value.trim();
+      const description = document.getElementById("prodDesc").value.trim();
+      const price = Number(document.getElementById("prodPrice").value || 0);
+      const mrp = Number(document.getElementById("prodMrp").value || price);
+      const category_id = document.getElementById("prodCat").value || null;
+      const file = document.getElementById("prodImageFile").files[0];
+      if (!name || !price) return alert("Enter product name and price.");
+
+      let image_url = "";
+      if (file) {
+        const filePath = `${Date.now()}-${file.name.replace(/\s+/g, "-")}`;
+        const { error: upErr } = await supabaseClient.storage.from(BUCKET_NAME).upload(filePath, file);
+        if (upErr) return alert("Upload failed: " + upErr.message);
+        const { data: pub } = supabaseClient.storage.from(BUCKET_NAME).getPublicUrl(filePath);
+        image_url = pub.publicUrl;
+      }
+
+      const { error } = await supabaseClient.from("products").insert({
+        name, description, price, mrp, category_id, image_url, is_active: true
+      });
+      if (error) return alert("Save failed: " + error.message);
+
+      document.getElementById("prodName").value = "";
+      document.getElementById("prodDesc").value = "";
+      document.getElementById("prodPrice").value = "";
+      document.getElementById("prodMrp").value = "";
+      document.getElementById("prodImageFile").value = "";
+      alert("Product saved!");
+      loadAllAdminData();
+    };
+
+    async function deleteProd(id) {
+      await supabaseClient.from("products").delete().eq("id", id);
+      loadAllAdminData();
+    }
+
+    async function updateOrderStatus(id, status) {
+      await supabaseClient.from("orders").update({ status }).eq("id", id);
+    }
+
+    document.getElementById("saveSettingsBtn").onclick = async () => {
+      const rows = [
+        { key: "announcement", value: document.getElementById("setAnnouncement").value },
+        { key: "hero_title", value: document.getElementById("setHeroTitle").value },
+        { key: "hero_subtitle", value: document.getElementById("setHeroSubtitle").value }
+      ];
+      await supabaseClient.from("site_settings").upsert(rows, { onConflict: "key" });
+      alert("Settings saved!");
+    };
+
+    checkSession();
+  </script>
+</body>
+</html>
