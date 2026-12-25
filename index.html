@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SASHEE Little Wonders</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="topbar" id="topbar">Welcome to SASHEE Little Wonders — Luxury Pink &amp; Violet Store</div>
+
+  <nav class="navbar">
+    <a class="brand" href="index.html">SASHEE Little Wonders</a>
+    <input class="search-box" id="searchInput" type="search" placeholder="Search gifts, toys, accessories, earrings..." />
+    <div class="nav-actions">
+      <button class="btn btn-outline" id="wishlistBtn" type="button">Wishlist (<span id="wishCount">0</span>)</button>
+      <button class="btn btn-primary" id="cartBtn" type="button">Cart (<span id="cartCount">0</span>)</button>
+      <a class="btn btn-outline" href="admin.html">Admin</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="hero">
+      <h1 id="heroTitle">Little Wonders, Big Joy</h1>
+      <p id="heroSubtitle">Curated gifts, toys, accessories &amp; earrings with instant WhatsApp ordering.</p>
+    </section>
+
+    <div class="categories" id="categoryBar"></div>
+    <div class="grid" id="productGrid"></div>
+  </main>
+
+  <!-- Product Detail Modal -->
+  <div class="modal-backdrop" id="productModal">
+    <div class="modal" id="productModalBody"></div>
+  </div>
+
+  <!-- Cart & WhatsApp Checkout Modal -->
+  <div class="modal-backdrop" id="cartModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <h3>Your Cart</h3>
+        <button class="btn btn-outline" id="closeCartBtn" type="button">Close</button>
+      </div>
+      <div id="cartItems"></div>
+      <hr style="margin:14px 0;border:none;border-top:1px solid var(--border);" />
+      <div style="display:flex;justify-content:space-between;font-weight:800;margin-bottom:12px;">
+        <span>Total</span>
+        <span id="cartTotal">₹0</span>
+      </div>
+      <div style="display:grid;gap:10px;">
+        <input class="input" id="custName" type="text" placeholder="Your Name" />
+        <input class="input" id="custPhone" type="tel" placeholder="Phone / WhatsApp Number" />
+        <textarea class="input" id="custAddress" rows="2" placeholder="Delivery Address"></textarea>
+        <button class="btn btn-primary" id="whatsappCheckoutBtn" type="button">Order via WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/supabase.js"></script>
+  <script>
+    const WHATSAPP_NUMBER = "910000000000"; // Replace with store WhatsApp number (country code + number)
+    let allProducts = [];
+    let categories = [];
+    let activeCategory = "all";
+    let cart = JSON.parse(localStorage.getItem("sashee_cart") || "[]");
+    let wishlist = JSON.parse(localStorage.getItem("sashee_wish") || "[]");
+
+    function saveState() {
+      localStorage.setItem("sashee_cart", JSON.stringify(cart));
+      localStorage.setItem("sashee_wish", JSON.stringify(wishlist));
+      updateBadges();
+    }
+
+    function updateBadges() {
+      document.getElementById("cartCount").textContent = cart.reduce((s, i) => s + i.qty, 0);
+      document.getElementById("wishCount").textContent = wishlist.length;
+    }
+
+    async function loadStore() {
+      const [{ data: cats }, { data: prods }, { data: settings }] = await Promise.all([
+        supabaseClient.from("categories").select("*").order("name"),
+        supabaseClient.from("products").select("*").order("created_at", { ascending: false }),
+        supabaseClient.from("site_settings").select("*")
+      ]);
+
+      categories = cats || [];
+      allProducts = (prods || []).filter(p => p.is_active !== false);
+
+      if (settings && settings.length) {
+        const map = Object.fromEntries(settings.map(s => [s.key, s.value]));
+        if (map.announcement) document.getElementById("topbar").textContent = map.announcement;
+        if (map.hero_title) document.getElementById("heroTitle").textContent = map.hero_title;
+        if (map.hero_subtitle) document.getElementById("heroSubtitle").textContent = map.hero_subtitle;
+      }
+
+      renderCategories();
+      renderProducts();
+      updateBadges();
+    }
+
+    function renderCategories() {
+      const bar = document.getElementById("categoryBar");
+      const chips = [{ id: "all", name: "All" }, ...categories];
+      bar.innerHTML = chips.map(c => `
+        <button class="cat-chip ${activeCategory === String(c.id) ? "active" : ""}" data-id="${c.id}">
+          ${c.name}
+        </button>
+      `).join("");
+
+      bar.querySelectorAll(".cat-chip").forEach(btn => {
+        btn.onclick = () => {
+          activeCategory = btn.dataset.id;
+          renderCategories();
+          renderProducts();
+        };
+      });
+    }
+
+    function renderProducts() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const filtered = allProducts.filter(p => {
+        const catMatch = activeCategory === "all" || String(p.category_id) === activeCategory;
+        const textMatch = !q || (p.name || "").toLowerCase().includes(q) || (p.description || "").toLowerCase().includes(q);
+        return catMatch && textMatch;
+      });
+
+      const grid = document.getElementById("productGrid");
+      if (!filtered.length) {
+        grid.innerHTML = `<p style="color:var(--muted);">No products found yet. Add products from Admin Panel.</p>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(p => {
+        const price = Number(p.price || 0);
+        const mrp = Number(p.mrp || 0);
+        const disc = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+        const img = p.image_url || "https://via.placeholder.com/400x300?text=SASHEE";
+        return `
+          <article class="card">
+            <img src="${img}" alt="${p.name}" onclick="openProduct('${p.id}')" />
+            <div class="card-body">
+              <strong>${p.name}</strong>
+              <div class="price-row">
+                <span class="price-now">₹${price}</span>
+                ${mrp > price ? `<span class="price-old">₹${mrp}</span><span class="badge-off">${disc}% OFF</span>` : ""}
+              </div>
+              <div style="display:flex;gap:8px;margin-top:auto;">
+                <button class="btn btn-primary" style="flex:1;" onclick="addToCart('${p.id}')">Add to Cart</button>
+                <button class="btn btn-outline" onclick="toggleWish('${p.id}')">♥</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function openProduct(id) {
+      const p = allProducts.find(x => String(x.id) === String(id));
+      if (!p) return;
+      const modal = document.getElementById("productModal");
+      document.getElementById("productModalBody").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3>${p.name}</h3>
+          <button class="btn btn-outline" onclick="document.getElementById('productModal').classList.remove('open')">Close</button>
+        </div>
+        <img src="${p.image_url || ""}" style="width:100%;max-height:280px;object-fit:cover;border-radius:14px;margin-bottom:12px;" />
+        <p style="color:var(--muted);margin-bottom:12px;">${p.description || ""}</p>
+        <div class="price-row" style="margin-bottom:14px;">
+          <span class="price-now">₹${p.price}</span>
+          ${p.mrp > p.price ? `<span class="price-old">₹${p.mrp}</span>` : ""}
+        </div>
+        <button class="btn btn-primary" onclick="addToCart('${p.id}');document.getElementById('productModal').classList.remove('open')">Add to Cart</button>
+      `;
+      modal.classList.add("open");
+    }
+
+    function addToCart(id) {
+      const p = allProducts.find(x => String(x.id) === String(id));
+      if (!p) return;
+      const existing = cart.find(i => i.id === p.id);
+      if (existing) existing.qty += 1;
+      else cart.push({ id: p.id, name: p.name, price: Number(p.price || 0), qty: 1 });
+      saveState();
+      renderCart();
+    }
+
+    function toggleWish(id) {
+      const idx = wishlist.indexOf(id);
+      if (idx >= 0) wishlist.splice(idx, 1);
+      else wishlist.push(id);
+      saveState();
+    }
+
+    function renderCart() {
+      const box = document.getElementById("cartItems");
+      if (!cart.length) {
+        box.innerHTML = `<p style="color:var(--muted);">Cart is empty.</p>`;
+        document.getElementById("cartTotal").textContent = "₹0";
+        return;
+      }
+      box.innerHTML = cart.map((item, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <strong>${item.name}</strong><br />
+            <small>₹${item.price} × ${item.qty}</small>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-outline" onclick="changeQty(${i}, -1)">-</button>
+            <button class="btn btn-outline" onclick="changeQty(${i}, 1)">+</button>
+          </div>
+        </div>
+      `).join("");
+      const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
+      document.getElementById("cartTotal").textContent = `₹${total}`;
+    }
+
+    function changeQty(i, delta) {
+      cart[i].qty += delta;
+      if (cart[i].qty <= 0) cart.splice(i, 1);
+      saveState();
+      renderCart();
+    }
+
+    document.getElementById("searchInput").addEventListener("input", renderProducts);
+    document.getElementById("cartBtn").onclick = () => {
+      renderCart();
+      document.getElementById("cartModal").classList.add("open");
+    };
+    document.getElementById("closeCartBtn").onclick = () => document.getElementById("cartModal").classList.remove("open");
+
+    document.getElementById("whatsappCheckoutBtn").onclick = async () => {
+      if (!cart.length) return alert("Your cart is empty.");
+      const name = document.getElementById("custName").value.trim();
+      const phone = document.getElementById("custPhone").value.trim();
+      const address = document.getElementById("custAddress").value.trim();
+      if (!name || !phone || !address) return alert("Please fill name, phone, and address.");
+
+      const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
+      const { data: cust } = await supabaseClient
+        .from("customers")
+        .insert({ name, phone, address })
+        .select()
+        .single();
+
+      await supabaseClient.from("orders").insert({
+        customer_id: cust ? cust.id : null,
+        customer_name: name,
+        customer_phone: phone,
+        shipping_address: address,
+        items: cart,
+        total_amount: total,
+        status: "Pending"
+      });
+
+      const lines = cart.map(i => `• ${i.name} x${i.qty} = ₹${i.price * i.qty}`).join("\n");
+      const msg = encodeURIComponent(
+        `Hello SASHEE Little Wonders!\nNew Order from ${name} (${phone})\nAddress: ${address}\n\n${lines}\n\nTotal: ₹${total}`
+      );
+      window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank");
+    };
+
+    loadStore();
+  </script>
+</body>
+</html>
